@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?><request>
+<local-time>0000001AL</local-time>
+<excheck-args><hello>1</hello><conn>1</conn></excheck-args>
+<mac>aabbccddeeff</mac>
+<ipv6></ipv6>
+<ipv4>127.0.0.1</ipv4>
+<ticket>00112233445566778899aabbccddeeff</ticket>
+<client-id>00000000-0000-4000-8000-000000000000</client-id>
+<user-agent>CCTP/WinSVR3/1052</user-agent>
+</request>

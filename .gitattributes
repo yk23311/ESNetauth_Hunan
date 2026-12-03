@@ -1,0 +1,2 @@
+# The cipher vectors cover the XML bytes exactly, including line endings.
+tests/vectors/*.xml text eol=lf

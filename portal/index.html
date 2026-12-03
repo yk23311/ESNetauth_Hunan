@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="auto">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>天翼校园客户端</title>
+<link rel="icon" href="assets/svg/app.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="assets/css/app.css" />
+</head>
+<body>
+<header class="titlebar">
+  <div class="titlebar__drag"><img class="titlebar__logo" src="assets/svg/app.svg" alt="" width="20" height="20" /><span class="titlebar__title">天翼校园客户端</span><span class="titlebar__sub" id="tbVersion">—</span></div>
+  <div class="titlebar__actions">
+    <div class="status-pill" id="tbStatus" title="连接状态"><span class="status-pill__dot" aria-hidden="true"></span><span class="status-pill__text">检测中…</span></div>
+    <button class="icon-btn" id="btnTheme" type="button" title="切换主题" aria-label="切换主题"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg></button>
+    <button class="icon-btn" id="btnRefresh" type="button" title="刷新" aria-label="刷新状态"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.7 6M20 4v6h-6"/></svg></button>
+  </div>
+</header>
+<div class="shell">
+  <nav class="nav" aria-label="主导航">
+    <div class="nav__identity"><img src="assets/svg/app.svg" alt="" width="40" height="40"/><div><div class="nav__name">天翼校园</div><div class="nav__caption">网络连接与设置</div></div></div>
+    <div class="nav__links">
+      <button class="nav__item is-active" type="button" data-page="dashboard" aria-current="page"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>仪表盘</span></button>
+      <button class="nav__item" type="button" data-page="settings"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.5-2 .9L4 5.7 2.5 8.3l1.8 1.8v2.3l-1.8 1.8L4 17l2.4-.7 2 .9L9 20h3l.6-2.8 2-.9 2.4.7 1.5-2.8-1.8-1.8v-2.3l1.8-1.8L17 5.7l-2.4.7-2-.9L12 3Z" transform="translate(1.5 .5)"/><circle cx="12" cy="12" r="3"/></svg><span>设置</span></button>
+      <button class="nav__item" type="button" data-page="logs"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 12h8m-8 4h8"/></svg><span>日志</span></button>
+      <button class="nav__item" type="button" data-page="about"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/></svg><span>关于</span></button>
+    </div>
+    <div class="nav__spacer"></div><div class="nav__foot"><span class="nav__foot-dot" aria-hidden="true"></span><span id="navUptime">运行 —</span></div>
+  </nav>
+  <main class="content">
+    <section class="page is-active" data-page="dashboard" aria-labelledby="dashboardTitle"><div class="page__scroll"><div class="page__body">
+      <h1 class="page__title" id="dashboardTitle" tabindex="-1">仪表盘</h1><p class="page__desc">查看校园网络连接和客户端运行状态。</p>
+      <div class="banner banner--warn" id="connectionBanner" role="status" hidden></div>
+      <div class="hero" id="heroCard">
+        <div class="hero__ring" aria-hidden="true"><svg viewBox="0 0 44 44" width="56" height="56"><circle class="hero__track" cx="22" cy="22" r="18" fill="none" stroke-width="3"/><circle class="hero__bar" id="heroBar" cx="22" cy="22" r="18" fill="none" stroke-width="3" stroke-linecap="round" stroke-dasharray="113" stroke-dashoffset="113"/></svg></div>
+        <div class="hero__text" role="status" aria-live="polite" aria-atomic="true"><div class="hero__eyebrow">校园网络</div><div class="hero__state" id="heroState">检测中…</div><div class="hero__hint" id="heroHint">正在读取连接状态，请稍候。</div></div>
+        <div class="hero__actions"><button class="btn btn--accent" id="btnReauth" type="button">重新认证</button><button class="btn btn--danger" id="btnDisconnect" type="button">断开连接</button><button class="btn btn--sm btn--ghost" id="btnForceLogout" type="button" aria-label="强制注销校园网会话" disabled>强制注销</button></div>
+      </div>
+      <div id="forceLogoutProgress" role="status" aria-live="polite" aria-atomic="true"></div>
+      <h2 class="section__title">连接概览</h2>
+      <div class="grid grid--4">
+        <div class="card stat"><div class="stat__label">认证状态</div><div class="stat__value" id="stAuth">—</div><div class="stat__sub" id="stAuthSub">等待状态更新</div></div>
+        <div class="card stat"><div class="stat__label">出网状态</div><div class="stat__value" id="stOnline">—</div><div class="stat__sub" id="stOnlineSub">等待状态更新</div></div>
+        <div class="card stat"><div class="stat__label">运行时长</div><div class="stat__value" id="stUptime">—</div><div class="stat__sub" id="stUptimeSub">自本次启动</div></div>
+        <div class="card stat"><div class="stat__label">账号数</div><div class="stat__value" id="stAccounts">—</div><div class="stat__sub" id="stAccountsSub">等待配置更新</div></div>
+      </div>
+      <h2 class="section__title">程序信息</h2><div class="card"><div class="kv">
+        <div class="kv__row"><span class="kv__k">版本</span><span class="kv__v" id="siVersion">—</span></div>
+        <div class="kv__row"><span class="kv__k">日志级别</span><span class="kv__v" id="siLogLv">—</span></div>
+        <div class="kv__row"><span class="kv__k">日志目录</span><span class="kv__v mono" id="siLogDir">—</span></div>
+        <div class="kv__row"><span class="kv__k">配置文件</span><span class="kv__v mono" id="siCfg">—</span></div>
+        <div class="kv__row"><span class="kv__k">待应用更改</span><span class="kv__v" id="siRestart">—</span></div>
+      </div></div>
+    </div></div></section>
+
+    <section class="page" data-page="settings" aria-labelledby="settingsTitle">
+      <form id="settingsForm" class="settings-form" novalidate><div class="page__scroll"><div class="page__body">
+        <h1 class="page__title" id="settingsTitle" tabindex="-1">设置</h1><p class="page__desc">管理账号、认证和客户端偏好。保存并应用后，连接将使用新配置。</p>
+        <div id="settingsBanner" aria-live="polite"></div>
+        <h2 class="section__title">账号</h2><p class="field__hint" id="editingAccount" aria-live="polite"></p><p class="field__hint" id="multiAccountHint"></p><div class="card settings-group">
+          <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fUser">手机号</label><p class="field__hint" id="fUserHint">用于登录天翼校园的账号。</p></div><div class="field__control"><input class="input" id="fUser" type="text" inputmode="tel" maxlength="15" autocomplete="username" spellcheck="false" aria-describedby="fUserHint fUserError"/><div class="field-error" id="fUserError" data-error-for="fUser"></div></div></div>
+          <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fPasswordAction">密码操作</label><p class="field__hint" id="fPasswordActionHint">已保存的密码不会返回页面；清空密码需要主动选择。</p></div><div class="field__control"><select class="input" id="fPasswordAction" aria-describedby="fPasswordActionHint fPasswordActionError"><option value="keep">保留已保存密码</option><option value="set">设置新密码</option><option value="clear">清空已保存密码</option></select><div class="field-error" id="fPasswordActionError" data-error-for="fPasswordAction"></div></div></div>
+          <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fPass">新密码</label><p class="field__hint" id="fPassHint">选择“设置新密码”后填写，最多 127 字节。</p></div><div class="field__control"><div class="input-group"><input class="input" id="fPass" type="password" maxlength="127" autocomplete="new-password" aria-describedby="fPassHint fPassError"/><button class="btn btn--ghost" id="btnPeek" type="button" aria-controls="fPass" aria-pressed="false">显示</button></div><div class="field-error" id="fPassError" data-error-for="fPass"></div></div></div>
+          <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fProvince">所在省份</label><p class="field__hint" id="fProvinceHint">选择校园网络所在省份，以使用对应的认证流程。</p></div><div class="field__control"><select class="input" id="fProvince" aria-describedby="fProvinceHint fProvinceError"><option value="hunan">湖南</option></select><div class="field-error" id="fProvinceError" data-error-for="fProvince"></div></div></div>
+        </div>
+        <h2 class="section__title">认证</h2><div class="card settings-group">
+          <div class="settings-row switch-row"><div class="settings-row__text"><div class="field__label" id="fEnabledLabel">启用认证</div><p class="field__hint" id="fEnabledHint">开启后自动维护网络连接；关闭后暂停认证。</p></div><div class="field__control field__control--switch"><button class="switch" id="fEnabled" type="button" role="switch" aria-checked="false" aria-labelledby="fEnabledLabel" aria-describedby="fEnabledHint fEnabledError"><span class="switch__knob"></span></button><div class="field-error" id="fEnabledError" data-error-for="fEnabled"></div></div></div>
+        </div>
+        <h2 class="section__title">程序</h2><div class="card settings-group">
+          <div class="settings-row switch-row"><div class="settings-row__text"><div class="field__label" id="fWebExternalLabel">外部访问设置</div><p class="field__hint" id="fWebExternalHint">当前服务仅监听本机回环地址。此设置仅在监听非回环地址时放宽来源校验。</p></div><div class="field__control field__control--switch"><button class="switch" id="fWebExternal" type="button" role="switch" aria-checked="false" aria-labelledby="fWebExternalLabel" aria-describedby="fWebExternalHint fWebExternalError"><span class="switch__knob"></span></button><div class="field-error" id="fWebExternalError" data-error-for="fWebExternal"></div></div></div>
+        </div>
+        <h2 class="section__title">外观</h2><div class="card settings-group">
+          <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="themeSelect">应用主题</label><p class="field__hint" id="themeSelectHint">选择浅色、深色，或跟随系统设置。更改立即生效。</p></div><div class="field__control"><select class="input" id="themeSelect" aria-describedby="themeSelectHint themeSelectError"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select><div class="field-error" id="themeSelectError" data-error-for="themeSelect"></div></div></div>
+        </div>
+        <details class="advanced-settings" id="advancedSettings">
+          <summary><span><span class="advanced-settings__title">高级设置</span><span class="field__hint">门户回退、客户端通道、超时和日志</span></span><svg class="line-icon advanced-settings__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
+          <div class="advanced-settings__body"><p class="advanced-settings__intro">一般无需修改。门户回退设置仅在湖南模式下生效，程序优先使用接入设备下发的地址。</p><div class="card settings-group">
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fPortal">回退门户地址</label><p class="field__hint" id="fPortalHint">设备未下发门户时使用的备用地址。</p></div><div class="field__control"><input class="input" id="fPortal" type="text" maxlength="63" spellcheck="false" placeholder="175.12.104.1" aria-describedby="fPortalHint fPortalError"/><div class="field-error" id="fPortalError" data-error-for="fPortal"></div></div></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fPortalPort">回退门户端口</label><p class="field__hint" id="fPortalPortHint">备用门户的服务端口，范围 1–65535。</p></div><div class="field__control"><input class="input" id="fPortalPort" type="number" min="1" max="65535" step="1" placeholder="10001" aria-describedby="fPortalPortHint fPortalPortError"/><div class="field-error" id="fPortalPortError" data-error-for="fPortalPort"></div></div></div>
+            <div class="live-row" id="portalLive"><span class="live-row__dot" aria-hidden="true"></span><span class="live-row__text">实际使用门户：<b class="mono" id="portalLiveAddr">—</b><span class="live-row__nl" id="portalLiveNote"></span></span></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fMscgip">回退接入设备地址</label><p class="field__hint" id="fMscgipHint">mscgip 参数；设备未下发时使用，可留空。</p></div><div class="field__control"><input class="input" id="fMscgip" type="text" maxlength="15" spellcheck="false" placeholder="218.75.255.245" aria-describedby="fMscgipHint fMscgipError"/><div class="field-error" id="fMscgipError" data-error-for="fMscgip"></div></div></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fChannel">客户端通道</label><p class="field__hint" id="fChannelHint">认证时使用的客户端类型。</p></div><div class="field__control"><select class="input" id="fChannel" aria-describedby="fChannelHint fChannelError"><option value="windows">Windows</option><option value="linux">Linux</option><option value="android">Android</option><option value="ios">iOS</option><option value="macos">macOS</option></select><div class="field-error" id="fChannelError" data-error-for="fChannel"></div></div></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fConnTimeout">连接超时</label><p class="field__hint" id="fConnTimeoutHint">建立连接的最长等待时间，1–120 秒。</p></div><div class="field__control"><div class="input-unit"><input class="input" id="fConnTimeout" type="number" min="1" max="120" step="1" aria-describedby="fConnTimeoutHint fConnTimeoutError"/><span>秒</span></div><div class="field-error" id="fConnTimeoutError" data-error-for="fConnTimeout"></div></div></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fOpTimeout">操作超时</label><p class="field__hint" id="fOpTimeoutHint">单次网络操作的最长等待时间，1–300 秒。</p></div><div class="field__control"><div class="input-unit"><input class="input" id="fOpTimeout" type="number" min="1" max="300" step="1" aria-describedby="fOpTimeoutHint fOpTimeoutError"/><span>秒</span></div><div class="field-error" id="fOpTimeoutError" data-error-for="fOpTimeout"></div></div></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fWebPort">网页端口</label><p class="field__hint" id="fWebPortHint">此管理页面使用的端口，范围 1–65535。</p></div><div class="field__control"><input class="input" id="fWebPort" type="number" min="1" max="65535" step="1" aria-describedby="fWebPortHint fWebPortError"/><div class="field-error" id="fWebPortError" data-error-for="fWebPort"></div></div></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fLogDir">日志目录</label><p class="field__hint" id="fLogDirHint">填写绝对路径，或使用 ./ 将日志保存在程序目录下。</p></div><div class="field__control"><input class="input" id="fLogDir" type="text" spellcheck="false" placeholder="./" aria-describedby="fLogDirHint fLogDirError"/><div class="field-error" id="fLogDirError" data-error-for="fLogDir"></div></div></div>
+            <div class="settings-row"><div class="settings-row__text"><label class="field__label" for="fLogLv">日志级别 <span class="mono" id="logLvName"></span></label><p class="field__hint" id="fLogLvHint">0 关闭 · 1 FATAL · 2 ERROR · 3 WARN · 4 INFO · 5 DEBUG · 6 VERBOSE</p></div><div class="field__control"><input class="input range" id="fLogLv" type="range" min="0" max="6" step="1" aria-describedby="fLogLvHint fLogLvError"/><div class="field-error" id="fLogLvError" data-error-for="fLogLv"></div></div></div>
+          </div></div>
+        </details>
+      </div></div>
+      <footer class="actions savebar"><div class="savebar__status"><span class="dirty-indicator" id="dirtyIndicator">没有未保存的更改</span><span class="actions__msg" id="saveMsg" role="status"></span></div><div class="savebar__buttons"><button class="btn btn--ghost" id="btnReload" type="button">放弃更改</button><button class="btn" id="btnSave" type="button">保存</button><button class="btn btn--accent" id="btnApply" type="button">保存并应用</button></div></footer>
+      </form>
+    </section>
+
+    <section class="page" data-page="logs" aria-labelledby="logsTitle"><div class="page__scroll"><div class="page__body">
+      <h1 class="page__title" id="logsTitle" tabindex="-1">日志</h1><p class="page__desc">查看运行记录，了解连接和认证过程。</p><p class="logs__directory mono" id="logsDir">正在读取日志目录…</p>
+      <div class="log-notice" id="logNotice" role="status"></div>
+      <div class="logs">
+        <div class="card logs__list"><div class="logs__head"><h2>日志文件</h2><button class="btn btn--ghost btn--sm" id="btnLogRefresh" type="button">刷新</button></div><div class="logs__items" id="logFiles" aria-label="日志文件列表"><div class="empty-state">正在读取日志文件…</div></div></div>
+        <div class="card logs__view"><div class="logs__head"><h2 class="mono" id="logName">未选择文件</h2><label class="logs__follow"><input type="checkbox" id="logFollow" checked/>自动刷新</label></div><pre class="logs__body mono" id="logBody" tabindex="0" aria-label="日志内容">选择一个日志文件以查看内容。</pre></div>
+      </div>
+    </div></div></section>
+
+    <section class="page" data-page="about" aria-labelledby="aboutTitle"><div class="page__scroll"><div class="page__body">
+      <h1 class="page__title" id="aboutTitle" tabindex="-1">关于</h1><p class="page__desc">客户端版本与运行信息。</p>
+      <div class="card about"><img src="assets/svg/app.svg" width="64" height="64" alt=""/><div><div class="about__name">天翼校园客户端</div><div class="about__ver mono" id="abVersion">—</div><p class="about__caption">让校园网络连接更简单。</p></div></div>
+      <div class="about__description"><p class="prose">为湖南校园网络提供认证与连接管理，在一个页面查看状态、调整设置和读取日志。</p><p class="prose">界面资源保存在本地，无需连接外网即可加载。</p></div>
+      <h2 class="section__title">运行信息</h2><div class="card"><div class="kv">
+        <div class="kv__row"><span class="kv__k">本机地址</span><span class="kv__v mono" id="abUrl">—</span></div>
+        <div class="kv__row"><span class="kv__k">实际使用门户</span><span class="kv__v mono" id="abPortal">—</span></div>
+        <div class="kv__row"><span class="kv__k">门户来源</span><span class="kv__v" id="abPortalSrc">—</span></div>
+        <div class="kv__row"><span class="kv__k">上游项目</span><span class="kv__v"><a href="https://github.com/BadGhost520/ESurfingClient-CVersion" target="_blank" rel="noreferrer">BadGhost520/ESurfingClient-CVersion</a></span></div>
+      </div><p class="field__hint about__portal-hint" id="abPortalHint">门户信息记录上一次认证实际使用的地址，可能与设置中的回退地址不同。</p></div>
+    </div></div></section>
+  </main>
+</div>
+<dialog class="confirm-dialog" id="confirmDialog" aria-labelledby="dialogTitle" aria-describedby="dialogDescription"><div class="confirm-dialog__body"><h2 id="dialogTitle">确认操作</h2><p id="dialogDescription">是否继续？</p></div><div class="confirm-dialog__actions"><button class="btn" id="dialogCancel" type="button">取消</button><button class="btn btn--accent" id="dialogAccept" type="button">确认</button></div></dialog>
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+<script src="assets/js/app.js"></script>
+</body>
+</html>

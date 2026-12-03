@@ -1,0 +1,21 @@
+# build trees and shipped binaries (published as GitHub releases instead)
+build/
+build-tests/
+out/
+dist/
+# runtime artifacts and local secrets
+*.log
+config.json
+config.user.json
+session.json
+session.json.na-owner
+*.na-tmp-*
+*.user.json
+
+# Android (in progress)
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/*.iml
