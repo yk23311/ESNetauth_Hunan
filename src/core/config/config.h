@@ -13,7 +13,6 @@ struct na_account {
     char id[64];
     char username[256];
     char password[256];
-    char channel[8];
     char province[32];
     char portal[256];
     uint16_t portal_port;

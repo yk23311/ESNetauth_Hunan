@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ESNetauth_Hunan VERSION 0.1.0 LANGUAGES C)
+project(ESNetauth_Hunan VERSION 1.0.1 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -45,6 +45,9 @@ add_library(na_core STATIC
     src/core/http/http_server.c
 )
 target_include_directories(na_core PUBLIC src/core)
+if(ANDROID)
+    target_compile_definitions(na_core PUBLIC NA_PLATFORM_ANDROID=1)
+endif()
 
 file(GLOB_RECURSE na_core_files CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.h")
@@ -109,7 +112,8 @@ if(BUILD_TESTING)
                          PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
     add_executable(test_protocol tests/test_protocol.c)
     target_link_libraries(test_protocol PRIVATE na_core)
-    foreach(case_name IN ITEMS local_time xml xml_envelope xml_fields xml_attributes xml_characters xml_encoding error_code classify policy)
+    foreach(case_name IN ITEMS local_time xml xml_envelope xml_fields xml_attributes xml_characters xml_encoding
+            error_code classify policy platform_uses_dynamic)
         add_test(NAME protocol.${case_name} COMMAND test_protocol ${case_name})
     endforeach()
     add_executable(test_http tests/test_http.c)
@@ -163,7 +167,7 @@ if(BUILD_TESTING)
                 auth_state_host auth_state_same auth_state_empty cleanup_interrupted cleanup_accepted cleanup_rejected
                 cleanup_unusable cleanup_unwritable retry_102 keep_ok keep_14 keep_timeout
                 state_codes session_sequence session_loopback session_two_hours term_0 term_14 term_unconfirmed
-                command_reauth)
+                command_reauth flow_platform_selection flow_android_dynamic session_portal_mac session_adapter_mac)
             add_test(NAME p2.${case_name} COMMAND test_p2 ${case_name})
             set_tests_properties(p2.${case_name} PROPERTIES TIMEOUT 10)
         endforeach()

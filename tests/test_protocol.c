@@ -1,6 +1,17 @@
+#include "platform_if/platform.h"
 #include "protocol/protocol.h"
 #include "session/policy.h"
 #include "test.h"
+#include "dynamic_protocol.inc"
+
+static void platform_uses_dynamic(void)
+{
+#ifdef __ANDROID__
+    CHECK(na_platform_uses_dynamic());
+#else
+    CHECK(!na_platform_uses_dynamic());
+#endif
+}
 
 static void local_time(void)
 {
@@ -248,8 +259,8 @@ int main(int argc, char** argv)
 {
     CHECK(argc == 2);
     if (!strcmp(argv[1], "local_time")) local_time();
-    else if (!strcmp(argv[1], "xml")) xml();
-    else if (!strcmp(argv[1], "xml_envelope")) xml_envelope();
+    else if (!strcmp(argv[1], "xml")) { xml(); dynamic_xml(); }
+    else if (!strcmp(argv[1], "xml_envelope")) { xml_envelope(); dynamic_modules(); }
     else if (!strcmp(argv[1], "xml_fields")) xml_fields();
     else if (!strcmp(argv[1], "xml_attributes")) xml_attributes();
     else if (!strcmp(argv[1], "xml_characters")) xml_characters();
@@ -257,6 +268,7 @@ int main(int argc, char** argv)
     else if (!strcmp(argv[1], "error_code")) error_code();
     else if (!strcmp(argv[1], "classify")) classify();
     else if (!strcmp(argv[1], "policy")) policy();
+    else if (!strcmp(argv[1], "platform_uses_dynamic")) platform_uses_dynamic();
     else CHECK(0);
     return EXIT_SUCCESS;
 }

@@ -1,6 +1,6 @@
 # WebUI 接口契约（P3 必须逐字段兼容）
 
-前端已复制到 `portal/`，调用下表的接口。字段名与语义**不得改动**，否则前端会判定不兼容并禁用保存。
+`portal/` 前端调用以下接口，并根据此契约校验配置以启用保存。
 
 ## 监听与请求校验
 
@@ -17,7 +17,6 @@ Web 服务在同一端口监听 IPv4 回环 127.0.0.1 和 IPv6 回环 ::1。IPv6
 | 名称 | 取值 |
 | --- | --- |
 | 日志级别 | `NONE, FATAL, ERROR, WARN, INFO, DEBUG, VERBOSE`（下标 0–6，整数） |
-| channel | `windows, linux, android, ios, macos` |
 | province | `hunan`（界面仅提供湖南；`guangdong` 仅兼容旧配置） |
 
 ## GET /api/v2/config
@@ -41,7 +40,6 @@ Web 服务在同一端口监听 IPv4 回环 127.0.0.1 和 IPv6 回环 ::1。IPv6
       {
         "id": "acc-1",
         "username": "190xxxxxxxx",
-        "channel": "windows",
         "province": "hunan",
         "portal": "175.12.104.1",
         "portal_port": 10001,
@@ -59,12 +57,14 @@ Web 服务在同一端口监听 IPv4 回环 127.0.0.1 和 IPv6 回环 ::1。IPv6
 - `enabled`、`web_external_acc` 为布尔；`log_dir` 为字符串
 - `log_lv`、`conn_timeout`、`op_timeout`、`web_port` 为整数
 - `accounts` 每项必须有非空且唯一的 `id`，且**不得包含 `password` 字段**（脱敏由后端保证）
-- `channel`、`province` 必须在枚举内
+- `province` 必须在枚举内
 - `selected_account_id` 必须命中某个账号 id
 
 ## POST /api/v2/config
 
 补丁请求需要 `revision`、已有的 `account_id` 和 `password_action`。`set` 与 `account_set` 可省略，提供时必须是对象，字段沿用 GET 投影。`password_action` 为 `keep` 时保留密码，为 `clear` 时清空密码，为 `set` 时须同时传入非空 `password` 字符串。
+
+旧客户端在补丁或完整配置中提交的 `channel` 字段会被忽略。
 
 ```json
 {

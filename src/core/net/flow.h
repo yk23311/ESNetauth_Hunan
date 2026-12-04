@@ -2,6 +2,9 @@
 #define NA_FLOW_H
 
 #include "net/portal.h"
+#include "dynamic/dynamic.h"
+
+#include <time.h>
 
 #define NA_DEFAULT_RN_HOST "218.77.121.110"
 #define NA_DEFAULT_RN_PORT 9000
@@ -37,6 +40,9 @@ typedef struct {
     na_login_progress_fn login_progress;
     void* login_progress_ctx;
     const char* session_path; /* Owned cleanup store. NULL for flows without persistence. */
+    const na_dynamic_ops_t* dynamic_ops; /* NULL uses the production implementation. */
+    bool (*local_wall_time)(void* clock_ctx, struct tm* out); /* Android supplies its runtime's local time. */
+    bool (*platform_uses_dynamic)(void); /* Optional test predicate for the build platform. */
 } na_flow_t;
 
 typedef struct {
@@ -49,6 +55,9 @@ typedef struct {
     na_url_t keep;
     na_url_t term;
     bool provisional;
+    na_dynamic_t* dynamic; /* Owned by the live session. */
+    char module_digest[33]; /* Persisted with the query to recover a matching module for logout. */
+    char module_query[96];
 } na_session_t;
 
 typedef struct {
@@ -66,11 +75,13 @@ typedef struct {
     int code;
     bool logout_attempted;
     bool store_failed;
+    bool module_fallback;
     na_exchange_t logout;
 } na_login_result_t;
 
-/* The output session is populated only after a complete login. */
+/* The output session is populated only after a complete login. Release it before reuse. */
 na_login_result_t na_flow_login(const na_flow_t* flow, const na_portal_t* portal, na_session_t* session);
+void na_flow_session_release(const na_flow_t* flow, na_session_t* session);
 na_exchange_t na_flow_session_request(const na_flow_t* flow, const na_session_t* session,
                                       na_endpoint_t endpoint, uint32_t timeout_ms);
 bool na_exchange_success(na_exchange_t reply);

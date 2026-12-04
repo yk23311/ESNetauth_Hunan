@@ -28,6 +28,9 @@ typedef struct {
     /* Optional source IPv4 and outbound interface. NULL and zero use the default route. */
     const char* source_ipv4;
     unsigned interface_index;
+    const char* user_agent; /* NULL or empty uses NA_USER_AGENT. */
+    /* Set for a binary POST. body_len is authoritative, and the response is limited to 64 KiB. */
+    const char* algo_id;
 } na_http_request_t;
 
 typedef struct {

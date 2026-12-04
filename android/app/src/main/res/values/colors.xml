@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_page">#F3F5F8</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="border_card">#DDE3EC</color>
+    <color name="bg_error">#FDECEC</color>
+    <color name="border_error">#E57373</color>
+    <color name="text_error">#B71C1C</color>
+    <color name="bg_warn">#FFF4E5</color>
+    <color name="border_warn">#FFB74D</color>
+    <color name="bg_info">#F4F7FA</color>
+    <color name="border_info">#D5DFEB</color>
+    <color name="text_primary">#1A2332</color>
+    <color name="text_secondary">#5C697A</color>
+    <color name="accent_blue">#1565C0</color>
+    <color name="accent_green">#2E7D32</color>
+    <color name="accent_orange">#EF6C00</color>
+    <color name="bg_log">#12161E</color>
+    <color name="text_log">#D8E1EE</color>
+</resources>

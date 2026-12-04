@@ -410,6 +410,23 @@ char* na_json_patch_string(const na_json_t* obj, const char* source, const char*
     return updated;
 }
 
+void na_json_clear_member(const na_json_t* obj, char* source, const char* key)
+{
+    const na_json_t* member = na_json_get(obj, key);
+    if (member == NULL) return;
+
+    size_t begin = member->key_begin;
+    size_t end = member->end;
+    if (member == obj->child) {
+        if (member->next != NULL) end = member->next->key_begin;
+    } else {
+        const na_json_t* prev = obj->child;
+        while (prev->next != member) prev = prev->next;
+        begin = prev->end;
+    }
+    memset(source + begin, ' ', end - begin);
+}
+
 void na_json_write(na_json_writer_t* w, const char* format, ...)
 {
     if (w->failed) return;

@@ -1,0 +1,9 @@
+# Hunan Android dynamic authentication
+
+Android builds try the dynamic protocol for the selected Hunan account. Windows builds and other provinces start with AES. The flow fetches a module with an empty `ticket.cgi` POST and accepts it only with HTTP 200 and `Error-Code: 200`. It checks the ZSM header and enforces a 64 KiB response limit and a 1 MiB unpacking limit. The module supplies the cipher and `Algo-ID` for subsequent requests.
+
+The dynamic flow uses the current endpoint resolution and skips RN registration. Dynamic XML follows the V37 mobile layout and uses local wall time from the Android runtime's current time zone. The HTTP client sends the cipher's ASCII hex output as `application/octet-stream` and computes `CDC-Checksum` over those bytes. One in-memory module handle serves the login, state, heartbeat, and logout requests. A module fetch or load failure produces a single module warning and one AES login attempt. An unsuccessful AES attempt enters the engine's manual state. Android gives the module request its own operation timeout so a negotiation timeout leaves time to send the AES request.
+
+The cleanup record holds the module request query and the module's MD5 digest. After a restart, Android can recover a dynamic session for logout when the portal returns the same module bytes for that query. A changed or unavailable module leaves the logout unconfirmed. Windows leaves legacy dynamic sessions unconfirmed without requesting the module. Module bytes and keys stay in memory.
+
+Local tests exercise the binary HTTP body and size limits, exact XML for all five endpoints, module rejection, and login through logout with an injected cipher. Public synthetic modules generated from the V37 fixture script cover encrypt/decrypt roundtrips for all nine supported oCode variants. The live portal, live modules, and execution on an Android device are outside this verification.

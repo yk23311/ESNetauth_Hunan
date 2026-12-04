@@ -80,7 +80,7 @@ static void rebuild_xml(const char* name, const char* xml, size_t len)
     na_values_t fields = {0};
     const struct { const char* tag; const char** value; } tags[] = {
         {"local-time", &fields.local_time}, {"ticket", &fields.ticket}, {"passwd", &fields.passwd},
-        {"userid", &fields.userid}, {"client-id", &fields.client_id}, {"user-agent", &fields.user_agent},
+        {"userid", &fields.userid}, {"client-id", &fields.client_id},
         {"excheck-args", &fields.excheck_args}, {"mac", &fields.mac}, {"ipv6", &fields.ipv6},
         {"ipv4", &fields.ipv4}
     };

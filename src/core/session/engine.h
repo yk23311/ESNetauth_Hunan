@@ -46,6 +46,7 @@ typedef struct {
     uint64_t probe_due_ms;
     unsigned retry_index;
     bool probe_seen;
+    bool probe_after_ip_change;
     na_session_t session;
     struct na_facts facts;
     uint64_t status_due_ms;

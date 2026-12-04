@@ -67,7 +67,7 @@ static void config(void)
     const char old[] =
         "{\"enabled\":false, \"accounts\":[{\"username\":\"first\",\"password\":\"p\\\"w\","
         "\"province\":\"hunan\",\"portal\":\"portal.invalid\",\"portal_port\":65535,\"mscgip\":\"192.0.2.1\","
-        "\"channel\":3}, {\"username\":\"second\"}],\"log_lv\":0,\"log_dir\":\"custom\",\"extra\":[3]}";
+        "\"channel\":3}, {\"username\":\"second\"}],\"log_lv\":0,\"log_dir\":\"custom\",\"channel\":false,\"extra\":[3]}";
     CHECK(na_pf_file_replace(path, old, sizeof(old) - 1));
     CHECK(na_config_load(path, &cfg, err, sizeof(err)));
     CHECK(!cfg.enabled && !strcmp(cfg.username, "first") && !strcmp(cfg.password, "p\"w"));
@@ -77,7 +77,7 @@ static void config(void)
     char* raw;
     size_t len;
     CHECK(na_pf_file_read(path, 4096, &raw, &len));
-    CHECK(strstr(raw, "\"accounts\"") && strstr(raw, "\"channel\":3") &&
+    CHECK(strstr(raw, "\"accounts\"") && strstr(raw, "\"channel\"") == NULL &&
           strstr(raw, "\"extra\":[3]") && strstr(raw, cfg.client_id));
     char backup[37];
     memcpy(backup, cfg.client_id, sizeof(backup));

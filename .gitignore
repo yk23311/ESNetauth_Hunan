@@ -3,6 +3,10 @@ build/
 build-tests/
 out/
 dist/
+# python caches
+__pycache__/
+*.pyc
+
 # runtime artifacts and local secrets
 *.log
 config.json

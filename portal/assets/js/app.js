@@ -2,11 +2,10 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
 const LEVELS = ['NONE', 'FATAL', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'VERBOSE'];
-const CHANNELS = ['windows', 'linux', 'android', 'ios', 'macos'];
 const PROVINCES = ['hunan'];
 const THEMES = ['auto', 'light', 'dark'];
 const THEME_NAMES = { auto: '跟随系统', light: '浅色', dark: '深色' };
-const FIELDS = ['fUser', 'fPass', 'fPasswordAction', 'fProvince', 'fChannel', 'fPortal', 'fPortalPort', 'fMscgip', 'fLogLv', 'fConnTimeout', 'fOpTimeout', 'fWebPort', 'fLogDir'];
+const FIELDS = ['fUser', 'fPass', 'fPasswordAction', 'fProvince', 'fPortal', 'fPortalPort', 'fMscgip', 'fLogLv', 'fConnTimeout', 'fOpTimeout', 'fWebPort', 'fLogDir'];
 const state = {
   page: 'dashboard', theme: 'auto', cfg: null, configError: '', loadingConfig: false,
   compatible: false, dirty: false, saving: false, command: '', applying: false,
@@ -287,15 +286,15 @@ function compatibleConfig(value) {
   if (!['log_lv', 'conn_timeout', 'op_timeout', 'web_port'].every(key => Number.isInteger(cfg[key]))) return false;
   const ids = new Set();
   for (const account of cfg.accounts) {
-    if (!account || typeof account.id !== 'string' || !account.id || ids.has(account.id) || Object.hasOwn(account, 'password') || typeof account.password_set !== 'boolean' || !['username', 'channel', 'province', 'portal', 'mscgip'].every(key => typeof account[key] === 'string') || !Number.isInteger(account.portal_port)) return false;
-    if (!CHANNELS.includes(account.channel) || !PROVINCES.includes(account.province)) return false;
+    if (!account || typeof account.id !== 'string' || !account.id || ids.has(account.id) || Object.hasOwn(account, 'password') || typeof account.password_set !== 'boolean' || !['username', 'province', 'portal', 'mscgip'].every(key => typeof account[key] === 'string') || !Number.isInteger(account.portal_port)) return false;
+    if (!PROVINCES.includes(account.province)) return false;
     ids.add(account.id);
   }
   return ids.has(value.selected_account_id);
 }
 function fillForm(projection) {
   const cfg = projection.config, a = cfg.accounts.find(account => account.id === projection.selected_account_id);
-  const values = { fUser: a.username, fPass: '', fPasswordAction: a.password_set ? 'keep' : 'set', fChannel: a.channel, fProvince: a.province, fPortal: a.portal, fPortalPort: a.portal_port, fMscgip: a.mscgip, fLogLv: cfg.log_lv, fConnTimeout: cfg.conn_timeout, fOpTimeout: cfg.op_timeout, fWebPort: cfg.web_port, fLogDir: cfg.log_dir };
+  const values = { fUser: a.username, fPass: '', fPasswordAction: a.password_set ? 'keep' : 'set', fProvince: a.province, fPortal: a.portal, fPortalPort: a.portal_port, fMscgip: a.mscgip, fLogLv: cfg.log_lv, fConnTimeout: cfg.conn_timeout, fOpTimeout: cfg.op_timeout, fWebPort: cfg.web_port, fLogDir: cfg.log_dir };
   for (const [id, value] of Object.entries(values)) $('#' + id).value = value ?? '';
   setSwitch('#fEnabled', !!cfg.enabled); setSwitch('#fWebExternal', !!cfg.web_external_acc); $('#fPass').type = 'password'; text('#btnPeek', '显示'); $('#btnPeek').setAttribute('aria-pressed', 'false');
   $('#fPass').placeholder = a.password_set ? '已设置密码；选择“设置新密码”后输入' : '请输入密码';
@@ -345,7 +344,7 @@ function collectForm() {
   const patch = {
     revision: state.cfg.revision, account_id: state.cfg.selected_account_id,
     set: { enabled: getSwitch('#fEnabled'), web_external_acc: getSwitch('#fWebExternal'), log_lv: Number($('#fLogLv').value), log_dir: $('#fLogDir').value.trim() || './', conn_timeout: Number($('#fConnTimeout').value), op_timeout: Number($('#fOpTimeout').value), web_port: Number($('#fWebPort').value) },
-    account_set: { username: $('#fUser').value.trim(), channel: $('#fChannel').value, province: $('#fProvince').value, portal: $('#fPortal').value.trim(), portal_port: Number($('#fPortalPort').value), mscgip: $('#fMscgip').value.trim() },
+    account_set: { username: $('#fUser').value.trim(), province: $('#fProvince').value, portal: $('#fPortal').value.trim(), portal_port: Number($('#fPortalPort').value), mscgip: $('#fMscgip').value.trim() },
     password_action: $('#fPasswordAction').value,
   };
   if (patch.password_action === 'set') patch.password = $('#fPass').value;

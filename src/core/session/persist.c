@@ -70,6 +70,12 @@ bool na_session_store_write(const char* path, const na_session_t* session, const
     na_json_write(&w, ",");
     write_string(&w, "account_binding", binding);
     na_json_write(&w, ",\"provisional\":%s", session->provisional ? "true" : "false");
+    if (session->module_digest[0] != '\0') {
+        na_json_write(&w, ",");
+        write_string(&w, "module_digest", session->module_digest);
+        na_json_write(&w, ",");
+        write_string(&w, "module_query", session->module_query);
+    }
     write_url(&w, "portal_base", &session->portal_base);
     na_json_write(&w, ",\"link\":{");
     write_string(&w, "ipv4", link->ipv4);
@@ -113,6 +119,15 @@ static bool read_link(const na_json_t* obj, na_link_t* link)
     return true;
 }
 
+static bool read_module(const na_json_t* obj, na_session_t* session)
+{
+    if (na_json_get(obj, "module_digest") == NULL && na_json_get(obj, "module_query") == NULL) return true;
+    return read_string(obj, "module_digest", session->module_digest, sizeof(session->module_digest)) &&
+           strspn(session->module_digest, "0123456789abcdef") == 32 &&
+           read_string(obj, "module_query", session->module_query, sizeof(session->module_query)) &&
+           strncmp(session->module_query, "?wlanuserip=", sizeof("?wlanuserip=") - 1) == 0;
+}
+
 static bool read_url(const na_json_t* obj, na_url_t* url, bool allow_empty)
 {
     long port;
@@ -145,6 +160,7 @@ bool na_session_store_read(const char* path, const struct na_config* config, na_
         strcmp(binding, expected) == 0 && na_json_is_bool(provisional) &&
         read_string(root, "ticket", record.session.ticket, sizeof(record.session.ticket)) &&
         read_link(na_json_get(root, "link"), &record.session.link) && valid_session(&record.session) &&
+        read_module(root, &record.session) &&
         read_url(na_json_get(root, "portal_base"), &record.session.portal_base, false) &&
         read_url(na_json_get(root, "term"), &record.session.term, false) &&
         /* A partial login can leave a valid term URL before the keep URL is known. */
@@ -182,7 +198,8 @@ bool na_session_store_inspect(const char* path, na_session_inspect_t* out)
         out->has_saved_at = na_json_uint64(na_json_get(root, "saved_at"), &out->saved_at);
         char ticket[33];
         na_url_t term = {0};
-        if (read_string(root, "ticket", ticket, sizeof(ticket)) &&
+        if (na_json_get(root, "module_digest") == NULL && na_json_get(root, "module_query") == NULL &&
+            read_string(root, "ticket", ticket, sizeof(ticket)) &&
             strlen(ticket) == 32 && strspn(ticket, "0123456789abcdefABCDEF") == 32 &&
             read_url(na_json_get(root, "term"), &term, false)) {
             out->has_term = true;

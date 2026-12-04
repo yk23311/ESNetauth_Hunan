@@ -9,6 +9,7 @@
 #define HTTP_LINE_LIMIT 8192u
 #define HTTP_HEADERS_LIMIT (64u * 1024u)
 #define HTTP_BODY_LIMIT (4u * 1024u * 1024u)
+#define HTTP_BINARY_LIMIT (64u * 1024u)
 
 struct stream {
     na_pf_tcp_t* tcp;
@@ -36,6 +37,7 @@ struct body_buffer {
     char* data;
     size_t len;
     size_t cap;
+    size_t limit;
 };
 
 static uint32_t remaining_ms(uint64_t deadline)
@@ -217,12 +219,12 @@ static bool read_headers(struct stream* s, struct headers* h, na_http_get_respon
 
 static bool reserve(struct body_buffer* b, size_t extra)
 {
-    if (extra > HTTP_BODY_LIMIT - b->len) return false;
+    if (extra > b->limit - b->len) return false;
     const size_t needed = b->len + extra + 1;
     if (needed <= b->cap) return true;
     size_t capacity = b->cap == 0 ? 256 : b->cap;
     while (capacity < needed) capacity *= 2;
-    if (capacity > HTTP_BODY_LIMIT + 1) capacity = HTTP_BODY_LIMIT + 1;
+    if (capacity > b->limit + 1) capacity = b->limit + 1;
     char* larger = realloc(b->data, capacity);
     if (larger == NULL) return false;
     b->data = larger;
@@ -301,12 +303,12 @@ static bool read_final_headers(struct stream* s, struct headers* h, na_http_get_
     }
 }
 
-static bool read_response(struct stream* s, na_http_response_t* out)
+static bool read_response(struct stream* s, na_http_response_t* out, size_t limit)
 {
     struct headers h;
     if (!read_final_headers(s, &h, NULL)) return false;
 
-    struct body_buffer b = {0};
+    struct body_buffer b = {.limit = limit};
     bool ok = h.status == 204 || h.status == 304;
     if (!ok) {
         if (h.chunked) ok = read_chunked(s, &b);
@@ -364,13 +366,22 @@ na_http_io_t na_http_post_ex(const na_http_request_t* q, na_http_response_t* res
         !na_client_id_valid(q->client_id) || (q->body == NULL && q->body_len != 0) ||
         q->body_len > HTTP_BODY_LIMIT) return NA_HTTP_FAILED;
 
+    const bool binary = q->algo_id != NULL;
+    if (binary && !na_client_id_valid(q->algo_id)) return NA_HTTP_FAILED;
+
+    const char* user_agent = q->user_agent;
+    if (user_agent == NULL || *user_agent == '\0') user_agent = NA_USER_AGENT;
+    if (strpbrk(user_agent, "\r\n") != NULL) return NA_HTTP_FAILED;
+
     char header[HTTP_LINE_LIMIT], checksum[33];
     na_md5_hex(q->body, q->body_len, checksum);
     const bool ipv6 = strchr(q->host, ':') != NULL;
     const int header_len = snprintf(header, sizeof(header),
-        "POST %s HTTP/1.1\r\nConnection: close\r\nUser-Agent: " NA_USER_AGENT "\r\n"
-        "Algo-ID: " NA_ALGO_ID "\r\nClient-ID: %s\r\nCDC-Checksum: %s\r\nContent-Length: %zu\r\n"
-        "Host: %s%s%s:%u\r\n\r\n", q->target, q->client_id, checksum, q->body_len,
+        "POST %s HTTP/1.1\r\nConnection: close\r\nUser-Agent: %s\r\n"
+        "Content-Type: %s\r\nAlgo-ID: %s\r\nClient-ID: %s\r\nCDC-Checksum: %s\r\nContent-Length: %zu\r\n"
+        "Host: %s%s%s:%u\r\n\r\n", q->target, user_agent,
+        binary ? "application/octet-stream" : "text/plain; charset=utf-8",
+        binary ? q->algo_id : NA_ALGO_ID, q->client_id, checksum, q->body_len,
         ipv6 ? "[" : "", q->host, ipv6 ? "]" : "", (unsigned)q->port);
     if (header_len < 0 || (size_t)header_len >= sizeof(header)) return NA_HTTP_FAILED;
 
@@ -378,7 +389,7 @@ na_http_io_t na_http_post_ex(const na_http_request_t* q, na_http_response_t* res
     s.tcp = connect_request(q->host, q->port, q->source_ipv4, q->interface_index, q->timeout_ms);
     if (s.tcp == NULL) return exchange_result(false, &s);
     const bool ok = send_all(&s, header, (size_t)header_len) && send_all(&s, q->body, q->body_len) &&
-                    read_response(&s, response);
+                    read_response(&s, response, binary ? HTTP_BINARY_LIMIT : HTTP_BODY_LIMIT);
     const na_http_io_t result = exchange_result(ok, &s);
     na_pf_tcp_close(s.tcp);
     return result;

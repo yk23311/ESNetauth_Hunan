@@ -6,6 +6,15 @@
 #include <stdint.h>
 #include <time.h>
 
+static inline bool na_platform_uses_dynamic(void)
+{
+#if defined(NA_PLATFORM_ANDROID) && NA_PLATFORM_ANDROID
+    return true;
+#else
+    return false;
+#endif
+}
+
 uint64_t na_pf_monotonic_ms(void);
 bool na_pf_wall_time(time_t* out);
 void na_pf_sleep_ms(uint32_t ms);

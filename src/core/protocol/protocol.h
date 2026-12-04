@@ -21,7 +21,6 @@ typedef struct {
     const char* ipv6;
     const char* ipv4;
     const char* client_id;
-    const char* user_agent;
     const char* host_name;
     const char* ticket;
     const char* passwd;
@@ -34,6 +33,8 @@ void na_local_time_from_ms(uint64_t uptime_ms, char out[10]);
 const char* na_endpoint_path(na_endpoint_t ep);
 /* The caller frees both returned strings. */
 char* na_build_xml(na_endpoint_t ep, const na_values_t* v);
+/* Expects local wall time and a lowercase, undelimited MAC. */
+char* na_build_dynamic_xml(na_endpoint_t ep, const na_values_t* v);
 char* na_xml_tag(const char* xml, const char* tag);
 /* A missing field is valid and leaves *value NULL. Invalid or ambiguous fields fail. */
 bool na_xml_read_tag(const char* xml, const char* tag, char** value);

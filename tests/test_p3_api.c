@@ -170,7 +170,7 @@ static void projection(struct response* r, long revision, bool first_password_se
     for (size_t i = 0; i < 2; ++i) {
         const na_json_t* a = na_json_at(list, i);
         CHECK(strcmp(string(a, "id"), i ? "b" : "a") == 0);
-        CHECK(strcmp(string(a, "channel"), i ? "ios" : "windows") == 0);
+        CHECK(na_json_get(a, "channel") == NULL);
         CHECK(strcmp(string(a, "province"), i ? "guangdong" : "hunan") == 0);
         CHECK(strlen(string(a, "username")) > 0 && strlen(string(a, "portal")) > 0);
         CHECK(number(a, "portal_port") == 10001 && strcmp(string(a, "mscgip"), "") == 0);
@@ -183,13 +183,14 @@ static void projection(struct response* r, long revision, bool first_password_se
 static void config_post(struct fixture* f, struct response* r)
 {
     const char patch[] =
-        "{\"revision\":4,\"account_id\":\"a\",\"set\":{\"enabled\":false},\"account_set\":{\"username\":\"updated\"},"
+        "{\"revision\":4,\"account_id\":\"a\",\"set\":{\"enabled\":false},"
+        "\"account_set\":{\"username\":\"updated\",\"channel\":\"DOS\"},"
         "\"password_action\":\"set\",\"password\":\"keep\"}";
     p3_post(f->server, "/api/v2/config", patch, r);
     projection(r, 5, true, "a");
     p3_post(f->server, "/api/v2/config", patch, r);
     CHECK(r->status == 409);
-    const char invalid[] = "{\"revision\":5,\"account_id\":\"a\",\"account_set\":{\"channel\":\"DOS\"},\"password_action\":\"keep\"}";
+    const char invalid[] = "{\"revision\":5,\"account_id\":\"a\",\"account_set\":{\"province\":\"beijing\"},\"password_action\":\"keep\"}";
     p3_post(f->server, "/api/v2/config", invalid, r);
     CHECK(r->status == 422);
 
@@ -197,8 +198,8 @@ static void config_post(struct fixture* f, struct response* r)
         "{\"api_version\":2,\"revision\":5,\"selected_account_id\":\"b\",\"config\":{"
         "\"enabled\":false,\"web_external_acc\":false,\"log_dir\":\"./\",\"log_lv\":4,"
         "\"conn_timeout\":7,\"op_timeout\":10,\"web_port\":8888,\"accounts\":["
-        "{\"id\":\"a\",\"username\":\"updated\",\"channel\":\"windows\",\"province\":\"hunan\",\"password\":\"keep\"},"
-        "{\"id\":\"b\",\"username\":\"second\",\"channel\":\"ios\",\"province\":\"guangdong\",\"password_set\":false}]}}";
+        "{\"id\":\"a\",\"username\":\"updated\",\"province\":\"hunan\",\"password\":\"keep\"},"
+        "{\"id\":\"b\",\"username\":\"second\",\"channel\":{\"old\":true},\"province\":\"guangdong\",\"password_set\":false}]}}";
     p3_post(f->server, "/api/v2/config", complete, r);
     projection(r, 6, true, "b");
     struct na_config disk;
@@ -210,8 +211,9 @@ static void config_post(struct fixture* f, struct response* r)
     na_json_t* persisted = na_json_parse(raw, NULL, 0);
     free(raw);
     CHECK(na_json_is_object(na_json_get(persisted, "extras")));
+    CHECK(na_json_get(persisted, "channel") == NULL);
     const na_json_t* b = na_json_at(na_json_get(persisted, "accounts"), 1);
-    CHECK(na_json_is_array(na_json_get(b, "time_windows")));
+    CHECK(na_json_is_array(na_json_get(b, "time_windows")) && na_json_get(b, "channel") == NULL);
     na_json_free(persisted);
     p3_post(f->server, "/api/v2/config",
         "{\"revision\":6,\"account_id\":\"a\",\"set\":{},\"account_set\":{},\"password_action\":\"clear\"}", r);

@@ -155,11 +155,12 @@ void na_engine_finish_force_logout(na_engine_t* e, const na_session_t* session, 
 {
     e->logout_store_delete_failed = false;
     if (record_logout(e, session, reply)) {
-        e->session = (na_session_t){0};
+        na_flow_session_release(&e->flow, &e->session);
         e->pending = NA_COMMAND_NONE;
         e->status = NA_ENGINE_IDLE;
         e->recovering = false;
         e->probe_seen = false;
+        e->probe_after_ip_change = false;
         reset_session_liveness(e);
     }
 }
@@ -199,8 +200,8 @@ static bool end_session(na_engine_t* e, bool expired, bool stopping)
         /* Two state replies already confirmed that this ticket is logged out. */
         if (expired) clear_record(e, session);
     }
-    if (confirmed || expired) {
-        e->session = (na_session_t){0};
+    if (confirmed || expired || (stopping && e->session.dynamic != NULL)) {
+        na_flow_session_release(&e->flow, &e->session);
         reset_session_liveness(e);
     }
     return confirmed || expired;
@@ -212,6 +213,7 @@ static void start_probe(na_engine_t* e, uint64_t now)
     e->probe_due_ms = now;
     e->retry_index = 0;
     e->probe_seen = false;
+    e->probe_after_ip_change = false;
     e->probe_fail_streak = 0;
     e->probe_timeout_streak = 0;
     e->login_progress = 0;
@@ -227,6 +229,7 @@ static void handle_command(na_engine_t* e, bool waiting_for_credentials)
         case NA_COMMAND_STOP:
         case NA_COMMAND_DISCONNECT:
             e->recovering = false;
+            e->probe_after_ip_change = false;
             end_session(e, false, cmd == NA_COMMAND_STOP);
             e->status = cmd == NA_COMMAND_STOP ? NA_ENGINE_STOPPED : NA_ENGINE_IDLE;
             break;
@@ -237,14 +240,14 @@ static void handle_command(na_engine_t* e, bool waiting_for_credentials)
             e->recovering = false;
             if (e->session.ticket[0] != '\0') {
                 if (cmd == NA_COMMAND_CONNECT && e->term_status == NA_TERM_UNCONFIRMED) {
-                    e->session = (na_session_t){0};
+                    na_flow_session_release(&e->flow, &e->session);
                     reset_session_liveness(e);
                 } else if (!end_session(e, false, false)) {
                     if (cmd == NA_COMMAND_REAUTH) {
                         e->status = NA_ENGINE_MANUAL;
                         break;
                     }
-                    e->session = (na_session_t){0};
+                    na_flow_session_release(&e->flow, &e->session);
                     reset_session_liveness(e);
                 }
             }
@@ -393,17 +396,21 @@ na_portal_state_t na_engine_probe(const na_engine_t* e, uint32_t timeout_ms, na_
     return na_portal_probe(e->flow.transport, &e->probe, e->flow.config, timeout_ms, out);
 }
 
+static na_portal_state_t run_probe(na_engine_t* e, na_portal_t* portal)
+{
+    const uint32_t timeout = e->flow.probe_timeout_ms ? e->flow.probe_timeout_ms : e->flow.timeout_ms;
+    const na_portal_state_t state = na_engine_probe(e, timeout, portal);
+    e->last_portal = *portal;
+    e->probe_at_ms = e->flow.clock(e->flow.clock_ctx);
+    e->probe_seen = true;
+    na_engine_report_probe_result(e, state, portal, e->probe_at_ms);
+    return state;
+}
+
 static void probe_and_login(na_engine_t* e)
 {
     na_portal_t portal;
-    const uint32_t timeout = e->flow.probe_timeout_ms ? e->flow.probe_timeout_ms : e->flow.timeout_ms;
-    const na_portal_state_t state = na_engine_probe(e, timeout, &portal);
-    e->last_portal = portal;
-    e->probe_at_ms = e->flow.clock(e->flow.clock_ctx);
-    e->probe_seen = true;
-    e->last_probe = state;
-    na_engine_report_probe_result(e, state, &portal, e->probe_at_ms);
-
+    const na_portal_state_t state = run_probe(e, &portal);
     if (state != NA_PORTAL_AUTH) {
         e->status = state == NA_PORTAL_OPEN ? NA_ENGINE_OPEN : NA_ENGINE_PROBING;
         if (state == NA_PORTAL_OPEN) {
@@ -426,6 +433,7 @@ static void probe_and_login(na_engine_t* e)
         e->fallback_reported = true;
     }
     const na_login_result_t result = na_flow_login(&e->flow, &portal, &e->session);
+    if (result.module_fallback) log_line(e, NA_LOG_WARN, "动态算法模块加载失败，改用 AES 尝试一次");
     if (result.logout_attempted) {
         const bool confirmed = na_exchange_term_confirmed(result.logout);
         e->term_status = confirmed ? NA_TERM_CONFIRMED : NA_TERM_UNCONFIRMED;
@@ -499,6 +507,39 @@ static na_action_t online_action(na_engine_t* e, uint64_t now)
     return na_policy_decide(&e->facts);
 }
 
+static bool invalidate_if_ip_changed(na_engine_t* e, uint64_t now)
+{
+    const char* session_ip = e->session.link.ipv4;
+    na_link_t current = {0};
+    if (e->flow.link != NULL) {
+        current = *e->flow.link;
+    } else {
+        /* Prefer the session's adapter while it still owns this address. */
+        if (e->flow.select_link == NULL || !e->flow.select_link(e->flow.link_ctx, session_ip, &current)) return false;
+    }
+    if (!na_ipv4_valid(current.ipv4) || strcmp(current.ipv4, "0.0.0.0") == 0 ||
+        strcmp(session_ip, current.ipv4) == 0) return false;
+
+    char warning[160];
+    snprintf(warning, sizeof(warning), "会话 IP 变化：%s -> %s，判定会话失效（门户票据绑定旧 IP）",
+             session_ip, current.ipv4);
+    /* Release the live ticket without changing its cleanup record on disk. */
+    na_flow_session_release(&e->flow, &e->session);
+    reset_session_liveness(e);
+    e->facts.online = false;
+    e->status = NA_ENGINE_IDLE;
+    e->probe_seen = false;
+    e->probe_reported = false;
+    e->probe_link = current;
+    e->probe_link_known = true;
+    e->probe_fail_streak = 0;
+    e->probe_timeout_streak = 0;
+    e->probe_after_ip_change = true;
+    e->status_due_ms = now;
+    log_line(e, NA_LOG_WARN, warning);
+    return true;
+}
+
 static void poll_state(na_engine_t* e, uint64_t now)
 {
     /* The state request shares the scheduler thread. Give it only the time before keep is due. */
@@ -526,6 +567,7 @@ static void poll_state(na_engine_t* e, uint64_t now)
 static uint64_t online_step(na_engine_t* e, uint64_t now)
 {
     if (online_action(e, now) == NA_ACTION_HEARTBEAT) {
+        if (invalidate_if_ip_changed(e, now)) return now;
         const na_exchange_t reply = na_flow_session_request(&e->flow, &e->session, NA_EP_KEEP, e->flow.timeout_ms);
         e->last_keep = reply;
         now = e->flow.clock(e->flow.clock_ctx);
@@ -539,6 +581,7 @@ static uint64_t online_step(na_engine_t* e, uint64_t now)
         e->heartbeat_failed = failed;
     }
     if (now >= e->state_due_ms && now < e->keep_due_ms) {
+        if (invalidate_if_ip_changed(e, now)) return now;
         poll_state(e, now);
         now = e->flow.clock(e->flow.clock_ctx);
     }
@@ -575,6 +618,13 @@ static uint64_t step(na_engine_t* e, uint64_t now, bool waiting_for_credentials)
         case NA_ENGINE_ONLINE:
             return online_step(e, now);
         case NA_ENGINE_IDLE:
+            if (e->probe_after_ip_change) {
+                na_portal_t portal;
+                e->probe_after_ip_change = false;
+                run_probe(e, &portal);
+                e->status_due_ms = e->probe_at_ms;
+            }
+            return UINT64_MAX;
         case NA_ENGINE_MANUAL:
         case NA_ENGINE_STOPPED:
             return UINT64_MAX;
@@ -590,8 +640,10 @@ void na_engine_report_status(na_engine_t* e)
     static const char* const auth[] = {"未认证", "正在探测", "未认证", "等待重试",
                                       "已认证", "等待手动处理", "已停止"};
     const char* authentication = auth[e->status];
-    if (!na_config_has_credentials(e->flow.config)) authentication = "等待配置";
-    else if (e->status == NA_ENGINE_IDLE && !e->flow.config->enabled) authentication = "未启用";
+    if (!e->probe_after_ip_change) {
+        if (!na_config_has_credentials(e->flow.config)) authentication = "等待配置";
+        else if (e->status == NA_ENGINE_IDLE && !e->flow.config->enabled) authentication = "未启用";
+    }
     const bool fresh_probe = e->probe_reported && now >= e->reported_probe_at_ms &&
         now - e->reported_probe_at_ms < 2u * NA_STATE_INTERVAL_MS;
     const char* internet = "待确认";

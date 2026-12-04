@@ -1,11 +1,14 @@
 #include "crypto/crypto.h"
 #include "platform_if/platform.h"
 #include "session/engine.h"
+#include "session/persist.h"
 #include "stub_server.h"
 #include "test.h"
 
 #define LOOPBACK "127.0.0.1"
+#define ROAMED_IP "127.0.0.2"
 #define TICKET "00112233445566778899aabbccddeeff"
+#define OLD_TICKET "11223344556677889900aabbccddeeff"
 #define TICKET_XML "<response><ticket>" TICKET "</ticket><expire>3600</expire></response>"
 #define AUTH_XML "<response><keep-url><![CDATA[/live/keep.cgi?x=1&y=2]]></keep-url>" \
                  "<term-url>/live/term.cgi</term-url><keep-retry>270</keep-retry></response>"
@@ -30,6 +33,7 @@ struct fake {
     int term_code;
     na_http_io_t keep_io;
     unsigned log_count;
+    unsigned warn_count;
     unsigned max_state_timeout;
     unsigned bound_probes;
     unsigned probe_link_selections;
@@ -43,7 +47,12 @@ struct fake {
     bool ipv6_portal;
     bool incomplete_auth;
     const char* auth_xml;
+    const char* expected_mac_xml;
     const char* cleanup_path;
+    const char* leftover_path;
+    bool stale_term_timeout;
+    const char* current_ipv4;
+    const char* ipv4_after_keep;
     bool interrupt_auth;
     bool capture_feedback;
     char feedback[4096];
@@ -66,6 +75,7 @@ static void capture_log(void* ctx, na_log_level_t level, const char* message)
     struct fake* f = ctx;
     CHECK(level != NA_LOG_OFF && strstr(message, "fixture-pass") == NULL);
     ++f->log_count;
+    if (level == NA_LOG_WARN) ++f->warn_count;
     if (f->capture_feedback) {
         CHECK(strlen(f->feedback) + strlen(message) + 2 <= sizeof(f->feedback));
         strcat(f->feedback, message);
@@ -108,8 +118,10 @@ static na_http_io_t fake_get(void* ctx, const na_url_t* url, uint32_t timeout, n
 static na_http_io_t fake_get_bound(void* ctx, const na_url_t* url, const char* source,
                                    unsigned index, uint32_t timeout, na_http_get_response_t* r)
 {
-    CHECK(source != NULL && strcmp(source, link.ipv4) == 0 && index == link.interface_index);
-    ++((struct fake*)ctx)->bound_probes;
+    struct fake* f = ctx;
+    const char* expected = f->current_ipv4 != NULL ? f->current_ipv4 : link.ipv4;
+    CHECK(source != NULL && strcmp(source, expected) == 0 && index == link.interface_index);
+    ++f->bound_probes;
     return fake_get(ctx, url, timeout, r);
 }
 
@@ -126,11 +138,27 @@ static na_http_io_t fake_post(void* ctx, const na_http_request_t* q, na_http_res
     const char* xml = NULL;
     CHECK((strcmp(q->host, LOOPBACK) == 0 || (f->ipv6_portal && strcmp(q->host, "::1") == 0)) &&
           q->port == 18080 && q->timeout_ms > 0);
+    if (strcmp(q->target, "/old/term.cgi") == 0) {
+        CHECK(strcmp(q->source_ipv4, ROAMED_IP) == 0 && q->interface_index == 42);
+        CHECK(q->timeout_ms <= 1000);
+        check_xml(q->body, "<ticket>" OLD_TICKET "</ticket>");
+        event(f, 'X');
+        if (f->stale_term_timeout) return NA_HTTP_TIMEOUT;
+        r->status = 200;
+        r->error_code = 14;
+        r->error_code_valid = true;
+        return NA_HTTP_RECEIVED;
+    }
     CHECK(q->source_ipv4 != NULL && strcmp(q->source_ipv4, link.ipv4) == 0 &&
           q->interface_index == link.interface_index);
+    if (f->expected_mac_xml != NULL) check_xml(q->body, f->expected_mac_xml);
     r->status = 200;
     r->error_code = 0;
     if (strcmp(q->target, "/portal/ticket.cgi" QUERY) == 0) {
+        if (f->leftover_path != NULL) {
+            uint64_t size, modified;
+            CHECK(na_pf_file_info(f->leftover_path, &size, &modified) == (strchr(f->events, 'X') == NULL));
+        }
         check_xml(q->body, "<gwip>" LOOPBACK "</gwip>");
         event(f, 'T');
         xml = TICKET_XML;
@@ -153,6 +181,7 @@ static na_http_io_t fake_post(void* ctx, const na_http_request_t* q, na_http_res
         check_xml(q->body, "<excheck-args><hello>1</hello><conn>1</conn></excheck-args>");
         event(f, 'K');
         f->now += f->elapsed_in_keep;
+        if (f->ipv4_after_keep != NULL) f->current_ipv4 = f->ipv4_after_keep;
         r->error_code = f->keep_code;
         if (f->keep_io != NA_HTTP_RECEIVED) return f->keep_io;
     } else if (strcmp(q->target, "/portal/state.cgi") == 0 ||
@@ -254,14 +283,25 @@ static void portal_case(const char* name)
         /* An untrusted redirect must not influence the portal or its query fields. */
         CHECK(!portal.from_redirect && portal.base.port == config.portal_port);
         CHECK(strcmp(portal.base.host, config.portal) == 0 && portal.wlanuserip[0] == '\0');
+        CHECK(portal.wlanusermac[0] == '\0');
         CHECK(strcmp(portal.mscgip, config.mscgip) == 0);
     }
     if (server != NULL) stub_finish(server);
     else stub_close_port(unused);
 }
 
+static void check_windows_wire(const char* request)
+{
+    const char* wire = strstr(request, "\r\n\r\n");
+    CHECK(wire != NULL);
+    CHECK(strstr(request, "\r\nUser-Agent: CCTP/WinSVR3/1052\r\n") != NULL);
+    CHECK(strstr(request, "\r\nAlgo-ID: " NA_ALGO_ID "\r\n") != NULL);
+    check_xml(wire + 4, "<user-agent>CCTP/WinSVR3/1052</user-agent>");
+}
+
 static void check_ticket_wire(const char* request)
 {
+    check_windows_wire(request);
     const char* wire = strstr(request, "\r\n\r\n");
     CHECK(wire != NULL);
     wire += 4;
@@ -274,6 +314,7 @@ static void check_ticket_wire(const char* request)
 
 static void check_auth_wire(const char* request)
 {
+    check_windows_wire(request);
     const char* wire = strstr(request, "\r\n\r\n");
     CHECK(wire != NULL);
     check_xml(wire + 4, "<ticket>" TICKET "</ticket>\n<passwd>fixture-pass</passwd>\n<userid>fixture-user</userid>");
@@ -343,12 +384,26 @@ static bool select_loopback(void* ctx, const char* advertised, na_link_t* out)
     return true;
 }
 
-static void session_loopback(void)
+static void check_module_wire(const char* request)
+{
+    CHECK(strstr(request, "\r\nUser-Agent: " NA_DYNAMIC_USER_AGENT "\r\n") != NULL);
+    CHECK(strstr(request, "\r\nAlgo-ID: " NA_DYNAMIC_INIT_ID "\r\n") != NULL);
+    CHECK(strstr(request, "\r\nContent-Type: application/octet-stream\r\n") != NULL);
+    CHECK(strstr(request, "\r\nContent-Length: 0\r\n") != NULL);
+}
+
+static bool android_platform(void)
+{
+    return true;
+}
+
+static void session_loopback(const char* province, bool android, bool expect_module)
 {
     char redirect[512], ticket[1024], auth[1024];
     static const char ok[] = "HTTP/1.1 200 OK\r\nError-Code: 0\r\nContent-Length: 0\r\n\r\n";
     static const char alive[] = "HTTP/1.1 200 OK\r\nError-Code: 300\r\nContent-Length: 0\r\n\r\n";
     static const char gone[] = "HTTP/1.1 200 OK\r\nError-Code: 14\r\nContent-Length: 0\r\n\r\n";
+    static const char bad_module[] = "HTTP/1.1 200 OK\r\nError-Code: 200\r\nContent-Length: 3\r\n\r\n001";
     char* ticket_wire = na_hunan_encrypt_hex(TICKET_XML, strlen(TICKET_XML));
     char* auth_wire = na_hunan_encrypt_hex(AUTH_XML, strlen(AUTH_XML));
     CHECK(ticket_wire != NULL && auth_wire != NULL);
@@ -359,24 +414,31 @@ static void session_loopback(void)
 
     const struct stub_reply script[] = {
         {.method_target = "GET /generate_204 ", .response = redirect},
+        {.method_target = "POST /ticket.cgi" QUERY " ", .response = bad_module, .check_request = check_module_wire},
         {.method_target = "POST /ticket.cgi" QUERY " ", .response = ticket, .check_request = check_ticket_wire},
         {.method_target = "POST /auth.cgi ", .response = auth, .check_request = check_auth_wire},
-        {.method_target = "POST /live/keep.cgi?x=1&y=2 ", .response = ok},
-        {.method_target = "POST /state.cgi ", .response = alive},
-        {.method_target = "POST /live/keep.cgi?x=1&y=2 ", .response = ok},
-        {.method_target = "POST /state.cgi ", .response = alive},
-        {.method_target = "POST /live/keep.cgi?x=1&y=2 ", .response = ok},
-        {.method_target = "POST /state.cgi ", .response = alive},
-        {.method_target = "POST /state.cgi ", .response = gone},
-        {.method_target = "POST /state.cgi ", .response = gone},
-        {.method_target = "POST /live/term.cgi ", .response = gone},
+        {.method_target = "POST /live/keep.cgi?x=1&y=2 ", .response = ok, .check_request = check_windows_wire},
+        {.method_target = "POST /state.cgi ", .response = alive, .check_request = check_windows_wire},
+        {.method_target = "POST /live/keep.cgi?x=1&y=2 ", .response = ok, .check_request = check_windows_wire},
+        {.method_target = "POST /state.cgi ", .response = alive, .check_request = check_windows_wire},
+        {.method_target = "POST /live/keep.cgi?x=1&y=2 ", .response = ok, .check_request = check_windows_wire},
+        {.method_target = "POST /state.cgi ", .response = alive, .check_request = check_windows_wire},
+        {.method_target = "POST /state.cgi ", .response = gone, .check_request = check_windows_wire},
+        {.method_target = "POST /state.cgi ", .response = gone, .check_request = check_windows_wire},
+        {.method_target = "POST /live/term.cgi ", .response = gone, .check_request = check_windows_wire},
         {.method_target = "GET /generate_204 ", .response = redirect},
+        {.method_target = "POST /ticket.cgi" QUERY " ", .response = bad_module, .check_request = check_module_wire},
         {.method_target = "POST /ticket.cgi" QUERY " ", .response = ticket, .check_request = check_ticket_wire},
         {.method_target = "POST /auth.cgi ", .response = auth, .check_request = check_auth_wire},
-        {.method_target = "POST /live/term.cgi ", .response = ok}
+        {.method_target = "POST /live/term.cgi ", .response = ok, .check_request = check_windows_wire}
     };
     na_url_t url = probe;
-    struct stub_server* server = stub_start(script, sizeof(script) / sizeof(*script), &url.port);
+    struct stub_reply selected_script[sizeof(script) / sizeof(*script)];
+    size_t count = 0;
+    for (size_t i = 0; i < sizeof(script) / sizeof(*script); ++i) {
+        if (expect_module || script[i].check_request != check_module_wire) selected_script[count++] = script[i];
+    }
+    struct stub_server* server = stub_start(selected_script, count, &url.port);
     CHECK(snprintf(redirect, sizeof(redirect), "HTTP/1.1 302 Found\r\nLocation: http://" LOOPBACK
                    ":%u/index.cgi" QUERY "\r\n\r\n", (unsigned)url.port) > 0);
 
@@ -387,7 +449,19 @@ static void session_loopback(void)
     /* The stub portal is the configured portal so its redirect is trusted. */
     struct na_config cfg = config;
     cfg.portal_port = url.port;
+    if (province != NULL) {
+        cfg.account_count = 2;
+        cfg.accounts[0] = (struct na_account){.id = "other", .province = "hunan"};
+        cfg.accounts[1] = (struct na_account){
+            .id = "client", .username = "fixture-user", .password = "fixture-pass",
+            .portal = LOOPBACK, .portal_port = url.port, .mscgip = LOOPBACK
+        };
+        strcpy(cfg.accounts[1].province, province);
+        strcpy(cfg.selected_account_id, "client");
+        CHECK(na_config_sync_selected(&cfg));
+    }
     na_flow_t flow = flow_for_config(&transport, &f, &cfg);
+    if (android) flow.platform_uses_dynamic = android_platform;
     flow.link = NULL;
     flow.select_link = select_loopback;
     flow.timeout_ms = 1500;
@@ -405,6 +479,57 @@ static void session_loopback(void)
     step(&e, &f, 770001);
     CHECK(e.status == NA_ENGINE_STOPPED && e.term_status == NA_TERM_CONFIRMED);
     stub_finish(server);
+}
+
+#include "dynamic_flow.inc"
+
+static void flow_platform_selection(void)
+{
+    session_loopback("hunan", false, false);
+    session_loopback("guangdong", true, false);
+    session_loopback("unknown", true, false);
+    session_loopback("HuNaN", true, false);
+    session_loopback("hunan", true, true);
+}
+
+static bool select_mac_test_link(void* ctx, const char* advertised, na_link_t* out)
+{
+    CHECK(advertised == NULL || strcmp(advertised, LOOPBACK) == 0);
+    *out = *(const na_link_t*)ctx;
+    return true;
+}
+
+static void session_mac(bool adapter_has_mac)
+{
+    na_link_t adapter = link;
+    strcpy(adapter.mac, adapter_has_mac ? "123456789abc" : "");
+    struct fake f = {
+        .expected_mac_xml = adapter_has_mac ? "<mac>123456789abc</mac>" : "<mac>aabbccddeeff</mac>",
+        .state_code = NA_STATE_ALIVE
+    };
+    const na_transport_t transport = {
+        .ctx = &f, .get = fake_get, .post = fake_post, .udp = capture_udp, .get_bound = fake_get_bound
+    };
+    struct na_config cfg = config;
+    strcpy(cfg.mscgip, "192.0.2.1");
+    na_flow_t flow = flow_for_config(&transport, &f, &cfg);
+    flow.link = NULL;
+    flow.select_link = select_mac_test_link;
+    flow.link_ctx = &adapter;
+
+    na_engine_t e;
+    na_engine_init(&e, &flow, &probe, capture_log, &f);
+    na_engine_command(&e, NA_COMMAND_CONNECT);
+    step(&e, &f, 0);
+    CHECK(e.last_portal.from_redirect && f.bound_probes == 1);
+    CHECK(e.status == NA_ENGINE_ONLINE && strcmp(f.events, "PTRA") == 0);
+    CHECK(strcmp(e.session.link.mac, adapter_has_mac ? adapter.mac : "aabbccddeeff") == 0);
+
+    step(&e, &f, NA_KEEP_INTERVAL_MS);
+    CHECK(strcmp(f.events, "PTRAKS") == 0);
+    na_engine_command(&e, NA_COMMAND_DISCONNECT);
+    step(&e, &f, NA_KEEP_INTERVAL_MS + 1);
+    CHECK(strcmp(f.events, "PTRAKSX") == 0 && e.term_status == NA_TERM_CONFIRMED);
 }
 
 static void engine_case(const char* name)
@@ -520,6 +645,7 @@ static bool select_probe_link(void* ctx, const char* advertised, na_link_t* out)
         if (f->no_probe_link) return false;
     } else CHECK(strcmp(advertised, LOOPBACK) == 0);
     *out = link;
+    if (f->current_ipv4 != NULL) strcpy(out->ipv4, f->current_ipv4);
     return true;
 }
 
@@ -690,6 +816,64 @@ static void session_liveness(void)
     CHECK(e.status == NA_ENGINE_ONLINE && e.last_keep_ok_ms == prev_keep_ok && !na_engine_session_live(&e));
 }
 
+static void session_ip_guard(uint64_t due, bool changes_during_keep)
+{
+    static const char warning[] =
+        "会话 IP 变化：" LOOPBACK " -> " ROAMED_IP "，判定会话失效（门户票据绑定旧 IP）";
+    static const char path[] = "p2-session-ip-guard.json";
+    CHECK(na_pf_file_delete(path));
+    struct fake f = {.capture_feedback = true};
+    const na_transport_t transport = {
+        .ctx = &f, .get = fake_get, .post = fake_post, .udp = capture_udp, .get_bound = fake_get_bound
+    };
+    na_flow_t flow = flow_for(&transport, &f);
+    flow.link = NULL;
+    flow.select_link = select_probe_link;
+    flow.link_ctx = &f;
+    flow.session_path = path;
+    na_engine_t e;
+    na_engine_init(&e, &flow, &probe, capture_log, &f);
+    na_engine_command(&e, NA_COMMAND_CONNECT);
+    step(&e, &f, 0);
+    CHECK(e.status == NA_ENGINE_ONLINE && strcmp(e.session.link.ipv4, LOOPBACK) == 0);
+
+    /* The same IPv4 lets both the keep and state requests succeed. */
+    step(&e, &f, NA_KEEP_INTERVAL_MS);
+    CHECK(strcmp(f.events, "PTRAKS") == 0 && na_engine_session_live(&e));
+    char* before;
+    size_t before_len;
+    CHECK(na_pf_file_read(path, 32768, &before, &before_len));
+
+    f.now += due;
+    na_engine_report_probe(&e, NA_PORTAL_OPEN, f.now - 1);
+    f.feedback[0] = '\0';
+    if (changes_during_keep) f.ipv4_after_keep = ROAMED_IP;
+    else f.current_ipv4 = ROAMED_IP;
+    const uint64_t next = na_engine_step(&e);
+    CHECK(strcmp(f.events, changes_during_keep ? "PTRAKSK" : "PTRAKS") == 0);
+    CHECK(e.status != NA_ENGINE_ONLINE && !na_engine_session_live(&e));
+    CHECK(e.session.ticket[0] == '\0');
+    CHECK(!e.probe_seen && !e.probe_reported && next == f.now);
+    CHECK(f.warn_count == 1 && line_count(f.feedback, warning) == 1);
+    CHECK(strstr(f.feedback, "认证：未认证 | 联网：待确认") != NULL);
+
+    /* The next tick probes the new IP, sees the portal, and does not log in. */
+    CHECK(na_engine_step(&e) > f.now);
+    const char* events = changes_during_keep ? "PTRAKSKP" : "PTRAKSP";
+    CHECK(strcmp(f.events, events) == 0 && f.bound_probes == 2);
+    CHECK(e.probe_seen && e.last_probe == NA_PORTAL_AUTH && e.generation == 1);
+    CHECK(strstr(f.feedback, "认证：未认证 | 联网：需要认证") != NULL);
+    step(&e, &f, f.now + NA_KEEP_INTERVAL_MS);
+    CHECK(strcmp(f.events, events) == 0 && f.warn_count == 1);
+    char* after;
+    size_t after_len;
+    CHECK(na_pf_file_read(path, 32768, &after, &after_len));
+    CHECK(before_len == after_len && memcmp(before, after, before_len) == 0);
+    free(after);
+    free(before);
+    CHECK(na_session_store_delete(path));
+}
+
 static void event_feedback(void)
 {
     struct fake f = {.probe_failed = true, .capture_feedback = true, .login_code = 102};
@@ -764,6 +948,96 @@ static unsigned resolve_saved_link(void* ctx, const char* mac, const char* ipv4)
     (void)ctx;
     CHECK(strcmp(mac, link.mac) == 0 && strcmp(ipv4, link.ipv4) == 0);
     return link.interface_index;
+}
+
+static void gateway_rejection(void)
+{
+    static const char path[] = "p2-gateway-rejection.json";
+    static const uint64_t verify_at = 1000, expires_at = 601000;
+    CHECK(na_session_store_delete(path));
+    struct fake f = {.capture_feedback = true};
+    const na_transport_t transport = {
+        .ctx = &f, .get = fake_get, .post = fake_post, .udp = capture_udp, .get_bound = fake_get_bound
+    };
+    na_flow_t flow = flow_for(&transport, &f);
+    flow.session_path = path;
+    flow.resolve_interface = resolve_saved_link;
+    na_engine_t e;
+    na_engine_init(&e, &flow, &probe, capture_log, &f);
+    na_engine_command(&e, NA_COMMAND_CONNECT);
+    step(&e, &f, 0);
+    CHECK(!na_engine_session_live(&e) && strcmp(f.events, "PTRA") == 0);
+    step(&e, &f, verify_at - 1);
+    CHECK(strcmp(f.events, "PTRA") == 0);
+    f.now = verify_at;
+    CHECK(na_engine_step(&e) == expires_at);
+    CHECK(strcmp(f.events, "PTRAP") == 0 && f.bound_probes == 2 && !na_engine_session_live(&e));
+    CHECK(line_count(f.feedback, "门户已接受认证但网关仍要求认证（通常为已有设备在线 / 140105）") == 1);
+    CHECK(strstr(f.feedback, "认证：已拒绝（已有设备在线）") != NULL);
+    CHECK(strstr(f.feedback, "认证成功") == NULL);
+    na_session_record_t disk;
+    CHECK(na_session_store_read(path, &config, &disk) && strcmp(disk.session.ticket, TICKET) == 0);
+    step(&e, &f, expires_at - 1);
+    CHECK(strcmp(f.events, "PTRAP") == 0);
+
+    na_engine_command(&e, NA_COMMAND_STOP);
+    step(&e, &f, expires_at - 1);
+    CHECK(e.status == NA_ENGINE_STOPPED && strcmp(f.events, "PTRAP") == 0);
+    f = (struct fake){.capture_feedback = true};
+    na_engine_init(&e, &flow, &probe, capture_log, &f);
+    na_session_t restored;
+    CHECK(!na_engine_restore_session(&e, false, &restored));
+    na_engine_command(&e, NA_COMMAND_CONNECT);
+    step(&e, &f, 0);
+    CHECK(f.count == 0 && strcmp(e.session.ticket, TICKET) == 0);
+    CHECK(strstr(f.feedback, "认证：已拒绝（已有设备在线）") != NULL);
+    na_engine_command(&e, NA_COMMAND_REAUTH);
+    step(&e, &f, 300000);
+    CHECK(f.count == 0);
+    const uint64_t resumed_expiry = na_engine_step(&e);
+    CHECK(resumed_expiry > f.now && resumed_expiry <= 600000);
+    f.login_code = 102;
+    step(&e, &f, resumed_expiry);
+    step(&e, &f, resumed_expiry + 60000);
+    CHECK(strcmp(f.events, "PTRA") == 0);
+    CHECK(na_session_store_delete(path));
+}
+
+static void stale_ip_login(bool changed, bool times_out)
+{
+    static const char path[] = "p2-stale-ip-login.json";
+    const char log[] = "检测到旧 IP 会话（" ROAMED_IP " → " LOOPBACK "），先注销旧会话再认证";
+    CHECK(na_session_store_delete(path));
+    na_session_t leftover = {
+        .ticket = OLD_TICKET, .link = link,
+        .portal_base = {.host = LOOPBACK, .port = 18080, .target = "/portal/"},
+        .term = {.host = LOOPBACK, .port = 18080, .target = "/old/term.cgi"},
+        .state = {.host = LOOPBACK, .port = 18080, .target = "/portal/state.cgi"}
+    };
+    if (changed) {
+        strcpy(leftover.link.ipv4, ROAMED_IP);
+        leftover.link.interface_index = 42;
+    }
+    CHECK(na_session_store_write(path, &leftover, &config));
+    struct fake f = {.leftover_path = path, .capture_feedback = true, .stale_term_timeout = times_out};
+    const na_transport_t transport = {
+        .ctx = &f, .get = fake_get, .post = fake_post, .udp = capture_udp, .get_bound = fake_get_bound
+    };
+    na_flow_t flow = flow_for(&transport, &f);
+    flow.session_path = path;
+    flow.timeout_ms = 5000;
+    na_engine_t e;
+    na_engine_init(&e, &flow, &probe, capture_log, &f);
+    na_engine_command(&e, NA_COMMAND_CONNECT);
+    step(&e, &f, 0);
+    CHECK(strcmp(f.events, changed ? "PXTRA" : "PTRA") == 0);
+    CHECK(line_count(f.feedback, log) == (changed ? 1u : 0u));
+    f.probe_open = true;
+    step(&e, &f, 1000);
+    CHECK(e.status == NA_ENGINE_ONLINE && f.bound_probes == 2);
+    na_session_record_t disk;
+    CHECK(na_session_store_read(path, &config, &disk) && strcmp(disk.session.ticket, TICKET) == 0);
+    CHECK(na_session_store_delete(path));
 }
 
 static void auth_cleanup(const char* name)
@@ -1181,10 +1455,24 @@ int main(int argc, char** argv)
     else if (strcmp(argv[1], "engine_fallback_streak") == 0) engine_fallback_streak();
     else if (strncmp(argv[1], "portal_", 7) == 0) portal_case(argv[1]);
     else if (strncmp(argv[1], "ticket_", 7) == 0 || strcmp(argv[1], "auth_incomplete") == 0) flow_case(argv[1]);
-    else if (strcmp(argv[1], "session_loopback") == 0) session_loopback();
+    else if (strcmp(argv[1], "session_loopback") == 0) session_loopback(NULL, false, false);
+    else if (strcmp(argv[1], "flow_platform_selection") == 0) flow_platform_selection();
+    else if (strcmp(argv[1], "flow_android_dynamic") == 0) dynamic_flow();
+    else if (strcmp(argv[1], "session_portal_mac") == 0) session_mac(false);
+    else if (strcmp(argv[1], "session_adapter_mac") == 0) session_mac(true);
     else if (strcmp(argv[1], "probe_binding") == 0) probe_binding();
     else if (strcmp(argv[1], "probe_timeout_streak") == 0) probe_timeout_streak();
-    else if (strcmp(argv[1], "session_liveness") == 0) session_liveness();
+    else if (strcmp(argv[1], "session_liveness") == 0) {
+        session_liveness();
+        session_ip_guard(NA_STATE_INTERVAL_MS, false);
+        session_ip_guard(NA_KEEP_INTERVAL_MS, false);
+        session_ip_guard(NA_KEEP_INTERVAL_MS, true);
+        stale_ip_login(true, false);
+        stale_ip_login(true, true);
+        stale_ip_login(false, false);
+    }
+    else if (strcmp(argv[1], "gateway_rejection") == 0) gateway_rejection();
+    else if (strcmp(argv[1], "stale_ip_login") == 0) stale_ip_login(true, false);
     else if (strncmp(argv[1], "cleanup_", 8) == 0) auth_cleanup(argv[1]);
     else if (strncmp(argv[1], "auth_", 5) == 0) auth_authority(argv[1]);
     else if (strcmp(argv[1], "event_feedback") == 0) event_feedback();

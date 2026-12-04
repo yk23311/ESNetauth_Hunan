@@ -99,3 +99,5 @@ invalid:
     free(bytes);
     return NULL;
 }
+
+#include "dynamic/dynamic_impl.inc"

@@ -23,6 +23,8 @@ bool na_json_uint64(const na_json_t* v, uint64_t* out);
 char* na_json_quote(const char* text);
 /* Uses the original input to preserve the other fields and formatting. */
 char* na_json_patch_string(const na_json_t* obj, const char* source, const char* key, const char* value);
+/* Replaces a member and its delimiter with spaces to preserve parsed offsets. */
+void na_json_clear_member(const na_json_t* obj, char* source, const char* key);
 
 typedef struct {
     char* data;
@@ -34,7 +36,7 @@ typedef struct {
 /* Initialize to zero. An allocation or formatting failure is sticky. */
 void na_json_write(na_json_writer_t* writer, const char* format, ...);
 void na_json_write_string(na_json_writer_t* writer, const char* text);
-/* Appends existing object members except for named fields that the caller already wrote. */
+/* Appends existing object members except for fields excluded by the caller. */
 void na_json_write_extra(na_json_writer_t* writer, const na_json_t* object, const char* source,
                          const char* const* known, size_t count);
 /* Returns the heap buffer, or NULL on failure, and resets writer. */

@@ -373,6 +373,11 @@ bool na_xml_fragment_valid(const char* xml)
     return scan(xml, NULL, true, NULL);
 }
 
+bool na_xml_document_valid(const char* xml)
+{
+    return xml != NULL && scan(xml, NULL, false, NULL);
+}
+
 bool na_xml_read_tag(const char* xml, const char* tag, char** value)
 {
     *value = NULL;

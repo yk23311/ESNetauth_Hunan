@@ -40,7 +40,7 @@ static bool integer_field(const na_json_t* v, long minimum, long maximum, long* 
 void na_account_defaults(struct na_account* account)
 {
     *account = (struct na_account){
-        .channel = "windows", .province = "hunan", .portal = NA_DEFAULT_PORTAL, .portal_port = NA_DEFAULT_PORT
+        .province = "hunan", .portal = NA_DEFAULT_PORTAL, .portal_port = NA_DEFAULT_PORT
     };
 }
 
@@ -115,16 +115,6 @@ bool na_config_read_settings(struct na_config* cfg, const na_json_t* fields, cha
     return true;
 }
 
-static const char* const channels[] = {"windows", "linux", "android", "ios", "macos"};
-
-static bool valid_channel(const char* value)
-{
-    for (size_t i = 0; i < sizeof(channels) / sizeof(*channels); ++i) {
-        if (strcmp(channels[i], value) == 0) return true;
-    }
-    return false;
-}
-
 static bool read_account(struct na_account* a, const na_json_t* fields, bool legacy, char* err, size_t cap)
 {
     const struct { const char* name; char* dest; size_t size; } strings[] = {
@@ -134,20 +124,6 @@ static bool read_account(struct na_account* a, const na_json_t* fields, bool leg
     for (size_t i = 0; i < sizeof(strings) / sizeof(*strings); ++i) {
         const na_json_t* v = na_json_get(fields, strings[i].name);
         if (!copy_field(v, strings[i].dest, strings[i].size)) return field_error(err, cap, strings[i].name);
-    }
-    const na_json_t* channel = na_json_get(fields, "channel");
-    const char* old_name = legacy ? na_json_str(channel) : NULL;
-    long old_channel = 0;
-    if (legacy && na_json_int(channel, &old_channel)) {
-        if (old_channel < 1 || old_channel > (long)(sizeof(channels) / sizeof(*channels))) {
-            return field_error(err, cap, "channel");
-        }
-    } else if (old_name != NULL && old_name[0] >= '1' && old_name[0] <= '5' && old_name[1] == '\0') {
-        old_channel = old_name[0] - '0';
-    }
-    if (old_channel != 0) strcpy(a->channel, channels[old_channel - 1]);
-    else if (!copy_field(channel, a->channel, sizeof(a->channel)) || !valid_channel(a->channel)) {
-        return field_error(err, cap, "channel");
     }
     if (legacy && a->province[0] == '\0') strcpy(a->province, "hunan");
     if (a->portal[0] == '\0') strcpy(a->portal, NA_DEFAULT_PORTAL);
@@ -308,6 +284,12 @@ static bool load(const char* path, struct na_config* out, char** snapshot, size_
                 na_json_t* parsed = updated_len <= CONFIG_FILE_LIMIT ? na_json_parse(updated, err, cap) : NULL;
                 na_config_defaults(&cfg);
                 if (parsed != NULL && from_json(parsed, &cfg, err, cap)) {
+                    /* Drop the retired field while preserving other source bytes. */
+                    na_json_clear_member(parsed, updated, "channel");
+                    const na_json_t* accounts = na_json_get(parsed, "accounts");
+                    for (size_t i = 0; i < cfg.account_count; ++i) {
+                        na_json_clear_member(na_json_at(accounts, i), updated, "channel");
+                    }
                     saved = na_pf_file_replace_if(path, updated, updated_len, text, len);
                 }
                 na_json_free(parsed);
@@ -394,7 +376,6 @@ static void write_account(na_json_writer_t* w, const struct na_account* a, bool 
     na_json_write(w, "{");
     write_field(w, level + 1, &first, "id", a->id, sizeof(a->id));
     write_field(w, level + 1, &first, "username", a->username, sizeof(a->username));
-    write_field(w, level + 1, &first, "channel", a->channel, sizeof(a->channel));
     write_field(w, level + 1, &first, "province", a->province, sizeof(a->province));
     write_field(w, level + 1, &first, "portal", a->portal, sizeof(a->portal));
     member(w, level + 1, &first);
@@ -404,6 +385,7 @@ static void write_account(na_json_writer_t* w, const struct na_account* a, bool 
     member(w, level + 1, &first);
     na_json_write(w, "\"password_set\": %s", json_bool(a->password[0] != '\0'));
     if (previous != NULL) {
+        /* Exclude the retired field from the preserved account extras. */
         static const char* const known[] = {
             "id", "_id", "username", "channel", "province", "portal", "portal_port", "mscgip", "password", "password_set"
         };

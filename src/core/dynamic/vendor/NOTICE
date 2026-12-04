@@ -1,0 +1,15 @@
+ESurfingClient-CVersion, Hunan V37 adaptation
+
+Copyright BadGhost520 and contributors.
+Original project: https://github.com/BadGhost520/ESurfingClient-CVersion
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This subset comes from V37/source/vendor/hunan. It uses the original iOS
+ZSM unpacking and Android oCode cipher implementations, with the V37
+SimEvp AES and 3DES support. Local changes adapt include paths, replace
+global cipher registration with per-handle ownership, bound and validate
+module headers, silence module diagnostics, and return allocation failures
+to the caller. The cipher calculations are unchanged.
+
+The files under third_party/7z are by Igor Pavlov and carry their original
+public-domain notices.
